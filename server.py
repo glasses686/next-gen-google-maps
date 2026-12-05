@@ -338,9 +338,10 @@ class BreezeRequestHandler(BaseHTTPRequestHandler):
 
 def main():
     _start_background_poller()
+    host = os.environ.get("HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", "8765"))
-    server = ThreadingHTTPServer(("127.0.0.1", port), BreezeRequestHandler)
-    print(f"BreezeSG Experience Map server listening on http://127.0.0.1:{port}", flush=True)
+    server = ThreadingHTTPServer((host, port), BreezeRequestHandler)
+    print(f"BreezeSG Experience Map server listening on http://{host}:{port}", flush=True)
     server.serve_forever()
 
 
