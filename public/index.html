@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>BreezeSG — Google-style Experience Maps for Singapore</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700&family=Roboto:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400..600,0..1,0" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Full-Screen Singapore Map -->
+  <div id="map-canvas" role="application" aria-label="Singapore Experience Map"></div>
+
+  <!-- Minimal Top-Right Floating Google Pills -->
+  <header class="gm-top-right-bar" role="banner">
+    <div class="gm-pill" title="Live Singapore NEA Weather">
+      <span class="live-dot" aria-hidden="true"></span>
+      <span id="nea-temp" class="gm-pill-strong">31.1°C</span>
+      <span class="gm-sep">·</span>
+      <span id="nea-forecast" class="gm-pill-muted">Partly Cloudy</span>
+      <span id="nea-station" class="sr-only">Singapore</span>
+      <span id="nea-rh" class="sr-only">75%</span>
+      <span id="nea-uv" class="sr-only">6</span>
+    </div>
+
+    <button type="button" id="lta-taxi-pill" class="gm-pill gm-pill-btn" title="Toggle live LTA taxis on map">
+      <span>🚕</span>
+      <span id="lta-taxi-count">--</span>
+      <span class="gm-pill-muted">nearby</span>
+    </button>
+
+    <div id="basemap-group" class="gm-pill gm-seg-pill" role="group" aria-label="Map Style">
+      <button type="button" class="gm-seg active" data-style="Default">Map</button>
+      <button type="button" class="gm-seg" data-style="Grey">Grey</button>
+      <button type="button" class="gm-seg" data-style="Night">Night</button>
+    </div>
+
+    <button type="button" id="mcp-status-pill" class="gm-pill gm-pill-btn gm-mcp-pill online" title="Inspect Singapore Gov MCPs">
+      <span class="live-dot" aria-hidden="true"></span>
+      <span class="mcp-pill-text">Gov MCP</span>
+    </button>
+
+    <button type="button" id="btn-open-settings" class="gm-icon-pill" title="API &amp; MCP Keys" aria-label="Settings">
+      <span class="material-symbols-rounded">tune</span>
+    </button>
+  </header>
+
+  <!-- Clean Google Maps Left Card: A -> B + Experience Text Box + 3 Proposals -->
+  <aside class="gm-panel" aria-label="Experience Directions">
+    <div class="gm-panel-head">
+      <div class="gm-brand">
+        <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <path d="M16 3C10.2 3 5.5 7.7 5.5 13.5C5.5 21.1 14.4 28.1 15.3 28.8C15.7 29.1 16.3 29.1 16.7 28.8C17.6 28.1 26.5 21.1 26.5 13.5C26.5 7.7 21.8 3 16 3Z" fill="#1A73E8"/>
+          <path d="M16 3C10.2 3 5.5 7.7 5.5 13.5C5.5 16.2 6.6 18.9 8.3 21.3L22.3 6.2C20.6 4.2 18.4 3 16 3Z" fill="#4285F4"/>
+          <path d="M8.3 21.3C10.9 24.8 14.6 28.2 15.3 28.8C15.7 29.1 16.3 29.1 16.7 28.8C17.3 28.3 20.1 25.9 22.6 22.8L12.1 13.2L8.3 21.3Z" fill="#34A853"/>
+          <circle cx="16" cy="13.2" r="4.6" fill="#FFFFFF"/>
+        </svg>
+        <span class="gm-brand-name">BreezeSG</span>
+        <span class="gm-g-dots" aria-hidden="true">
+          <i style="background:#4285F4"></i><i style="background:#EA4335"></i><i style="background:#FBBC04"></i><i style="background:#34A853"></i>
+        </span>
+      </div>
+      <span class="gm-brand-tag">Singapore</span>
+    </div>
+
+    <div class="gm-panel-body">
+      <!-- A -> B Waypoints -->
+      <div class="gm-ab-box">
+        <div class="gm-ab-rail" aria-hidden="true">
+          <span class="rail-a"></span>
+          <span class="rail-line"></span>
+          <span class="material-symbols-rounded rail-b">location_on</span>
+        </div>
+
+        <div class="gm-ab-inputs">
+          <div class="gm-field-wrap">
+            <input type="text" id="origin-input" class="gm-input" placeholder="Starting point (A)" autocomplete="off" spellcheck="false" />
+            <button type="button" id="btn-pick-origin" class="gm-field-icon" title="Pick A on map" aria-label="Pick Origin on Map">
+              <span class="material-symbols-rounded">my_location</span>
+            </button>
+            <div id="origin-results" class="gm-ac-list" role="listbox"></div>
+          </div>
+
+          <div class="gm-field-wrap">
+            <input type="text" id="dest-input" class="gm-input" placeholder="Destination (B)" autocomplete="off" spellcheck="false" />
+            <button type="button" id="btn-pick-dest" class="gm-field-icon" title="Pick B on map" aria-label="Pick Destination on Map">
+              <span class="material-symbols-rounded">pin_drop</span>
+            </button>
+            <div id="dest-results" class="gm-ac-list" role="listbox"></div>
+          </div>
+        </div>
+
+        <button type="button" id="btn-swap-points" class="gm-swap" title="Swap A and B" aria-label="Swap Origin and Destination">
+          <span class="material-symbols-rounded">swap_vert</span>
+        </button>
+      </div>
+
+      <!-- Single Experience Text Box -->
+      <div class="gm-gemini-box">
+        <div class="gm-gemini-label">
+          <span class="gemini-star" aria-hidden="true">✦</span>
+          <label for="experience-prompt">Describe the experience you want</label>
+        </div>
+        <textarea
+          id="experience-prompt"
+          class="gm-textarea"
+          rows="2"
+          placeholder="e.g. Keep me cool in air-con malls and shade, pass a kopi shop, end with a bay view..."
+        ></textarea>
+        <div id="detected-intent-tags" class="gm-tags" aria-live="polite"></div>
+      </div>
+
+      <button type="button" id="btn-plan-route" class="gm-go-btn">
+        <span aria-hidden="true">✦</span>
+        <span>Find 3 Routes</span>
+      </button>
+
+      <!-- LLM Tradeoff Reasoning -->
+      <div id="gemini-tradeoff-card" class="gm-tradeoff-box">
+        <div class="gm-tradeoff-head">
+          <span class="gemini-star" aria-hidden="true">✦</span>
+          <span id="tradeoff-badge">Gemini Tradeoff Reasoning</span>
+        </div>
+        <p id="tradeoff-summary" class="gm-tradeoff-text">Comparing Singapore shade, thermal comfort, transit, and views…</p>
+      </div>
+
+      <!-- Strictly 3 Route Proposals -->
+      <div class="gm-proposals-head">
+        <span>3 Recommended Routes</span>
+      </div>
+      <div id="route-cards-list" class="gm-routes-list"></div>
+    </div>
+  </aside>
+
+  <!-- Slim Bottom Sensory Strip -->
+  <section id="timeline-panel" class="gm-bottom-strip" aria-label="Route Comfort Profile">
+    <div class="gm-strip-top">
+      <div class="gm-strip-title-row">
+        <span class="material-symbols-rounded gm-walk-ico" aria-hidden="true">directions_walk</span>
+        <h2 id="timeline-route-title" class="gm-strip-title">Loading route…</h2>
+        <div id="timeline-summary-pills" class="gm-strip-pills"></div>
+      </div>
+      <div id="timeline-metric-tabs" class="gm-seg-pill" role="tablist">
+        <button type="button" class="gm-seg active" data-metric="temp">Feels °C</button>
+        <button type="button" class="gm-seg" data-metric="shade">Shade %</button>
+        <button type="button" class="gm-seg" data-metric="views">Views</button>
+        <button type="button" class="gm-seg" data-metric="shops">Shops</button>
+      </div>
+    </div>
+
+    <div class="gm-strip-bars-row">
+      <span class="ep-dot ep-a">A</span>
+      <div id="timeline-bars" class="gm-bars"></div>
+      <span class="ep-dot ep-b">B</span>
+    </div>
+
+    <div class="gm-strip-foot">
+      <div id="timeline-hover-detail" class="gm-hover-line">
+        <span class="gm-hover-placeholder">Hover any segment to inspect temperature, shade, and corridor notes.</span>
+      </div>
+      <div id="timeline-pitstops" class="gm-pitstops"></div>
+    </div>
+  </section>
+
+  <!-- Gov MCP Inspector Modal -->
+  <div id="mcp-modal" class="gm-modal-scrim hidden" role="dialog" aria-modal="true" aria-labelledby="mcp-modal-title">
+    <div class="gm-modal">
+      <div class="gm-modal-head">
+        <div>
+          <h3 id="mcp-modal-title">Singapore Government MCP Inspector</h3>
+          <p>Live <code class="mono">singaporeapi.com/mcp</code>, <code class="mono">data.gov.sg</code> NEA &amp; LTA feeds.</p>
+        </div>
+        <button type="button" id="btn-close-mcp" class="gm-close-btn" aria-label="Close">
+          <span class="material-symbols-rounded">close</span>
+        </button>
+      </div>
+      <div class="gm-modal-body">
+        <div class="gm-mcp-search">
+          <input type="text" id="mcp-search-input" class="gm-input" placeholder="Search official SG APIs (e.g. weather, lta, onemap)..." />
+          <button type="button" id="btn-mcp-search" class="gm-go-btn gm-btn-sm">Query MCP</button>
+        </div>
+        <div class="gm-mcp-cols">
+          <div>
+            <h4>Live Traces</h4>
+            <div id="mcp-trace-list" class="gm-trace-list"></div>
+          </div>
+          <div>
+            <h4>Official SG Feeds</h4>
+            <div id="mcp-api-results" class="gm-api-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="gm-modal-scrim hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+    <div class="gm-modal gm-modal-sm">
+      <div class="gm-modal-head">
+        <div>
+          <h3 id="settings-modal-title">API &amp; MCP Keys</h3>
+          <p>Optional keys stored locally in your browser.</p>
+        </div>
+        <button type="button" id="btn-close-settings" class="gm-close-btn" aria-label="Close">
+          <span class="material-symbols-rounded">close</span>
+        </button>
+      </div>
+      <div class="gm-modal-body">
+        <label class="gm-field-label" for="input-gemini-key">Gemini API Key</label>
+        <input type="password" id="input-gemini-key" class="gm-input" placeholder="AIza..." />
+
+        <label class="gm-field-label" for="input-onemap-token">SLA OneMap Token (Optional)</label>
+        <input type="password" id="input-onemap-token" class="gm-input" placeholder="Bearer token..." />
+
+        <label class="gm-field-label" for="input-lta-key">LTA DataMall AccountKey (Optional)</label>
+        <input type="password" id="input-lta-key" class="gm-input" placeholder="Live MRT crowd &amp; bus load..." />
+
+        <div class="gm-modal-actions">
+          <span id="onemap-test-status" class="gm-status-txt"></span>
+          <button type="button" id="btn-test-onemap" class="gm-pill gm-pill-btn">Test OneMap</button>
+          <button type="button" id="btn-save-settings" class="gm-go-btn gm-btn-sm">Save &amp; Apply</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Subtle Loading Pill -->
+  <div id="loading-overlay" class="gm-loading hidden" role="status" aria-live="polite">
+    <span class="gm-spinner" aria-hidden="true"></span>
+    <span class="loading-label">Finding 3 routes…</span>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
