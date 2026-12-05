@@ -862,12 +862,26 @@ def plan_experience_routes(
         if (haversine_m(orig_pt[0], orig_pt[1], z["lat"], z["lng"]) + haversine_m(z["lat"], z["lng"], dest_pt[0], dest_pt[1])) <= limit_d
     ][:8]
 
+    # Sample warm NEA climate & LTA MRT/taxi summary (<0.1ms when poller/cache is warm)
+    # so Gemini reasons directly over LIVE Singapore Gov MCP telemetry
+    warm_wm = getattr(mcp_hub, "_weather_cache", None) or mcp_hub.get_live_weather_matrix()
+    live_snap = mcp_hub.sample_local_climate((orig_pt[0] + dest_pt[0]) * 0.5, (orig_pt[1] + dest_pt[1]) * 0.5, warm_wm)
+    weather_ctx_str = (
+        f"Simulated {weather_override}"
+        if weather_override
+        else f"NEA {live_snap['temp_station']}: {live_snap['air_temp_c']}C, RH {int(live_snap['humidity_pct'])}%, UV {int(live_snap['uv_index'])}, Rain {live_snap['rain_mm']}mm, {live_snap['forecast_2hr']}"
+    )
+    mrt_ctx_str = (
+        f"MRT option: {mrt_leg['line_name']} ({mrt_leg['board_code']}->{mrt_leg['alight_code']}, {mrt_leg['stops_count']} stops, {mrt_leg['ride_min']}m)"
+        if mrt_leg else "Walk-only corridor"
+    )
+
     wp_cache_key = (
         round(orig_pt[0], 4), round(orig_pt[1], 4),
         round(dest_pt[0], 4), round(dest_pt[1], 4),
         (prompt or "").strip().lower(),
         tuple(round(user_w[k], 1) for k in ("coolness", "shade", "views", "shops", "quiet")),
-        weather_override or "live",
+        weather_override or f"{round(live_snap['air_temp_c'], 0)}-{live_snap['rain_mm']>0.2}",
     )
 
     def _run_gemini_planner():
@@ -884,10 +898,11 @@ def plan_experience_routes(
         try:
             g_url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={urllib.parse.quote(gemini_api_key)}"
             wp_prompt = (
-                "You are BreezeSG's Spatial Corridor Planner for Singapore. Extract refined walking weights (0..1) and 2 crisp sentences explaining "
-                "the spatial corridor & time vs comfort/scenery tradeoff across these candidate zones. "
+                "You are BreezeSG's Spatial Corridor Planner for Singapore. Using the live NEA weather & LTA transit context, "
+                "extract refined walking weights (0..1), pick 1-2 ordered zone_ids from Candidates, and write 2 crisp sentences "
+                "citing the live weather/transit tradeoff vs detour. "
                 "Return ONLY JSON: {\"coolness\":0.8,\"shade\":0.9,\"views\":0.7,\"shops\":0.7,\"quiet\":0.5,\"tags\":[\"tag\"],\"zone_ids\":[\"id1\"],\"reasoning\":\"2 crisp sentences\"}. "
-                f"Origin: {origin.get('name')} -> Dest: {destination.get('name')} | Weather: {weather_override or 'live Singapore NEA'} | "
+                f"Origin: {origin.get('name')} -> Dest: {destination.get('name')} | Live Gov Data: {weather_ctx_str} | {mrt_ctx_str} | "
                 f"Request: {prompt or 'Balanced cool shaded walk'} | Base weights: {json.dumps(user_w)} | Candidates: {json.dumps(cand_zones)}"
             )
             req = urllib.request.Request(
@@ -1018,6 +1033,16 @@ def plan_experience_routes(
                 if llm_res.get("tags"):
                     intent["detected_tags"] = list(llm_res["tags"][:4])
                 intent["parser"] = "gemini-flash"
+            # If Gemini selected specific Singapore anchor zones, snap custom_match to them!
+            z_map = {z["id"]: z for z in SG_EXPERIENCE_ZONES}
+            picked_zones = [z_map[zid] for zid in (llm_res.get("zone_ids") or [])[:2] if zid in z_map]
+            if picked_zones:
+                picked_zones.sort(key=lambda z: haversine_m(orig_pt[0], orig_pt[1], z["lat"], z["lng"]))
+                llm_wps = [(round(pz["lat"], 5), round(pz["lng"], 5)) for pz in picked_zones]
+                if llm_wps != wp_custom:
+                    wp_custom = llm_wps
+                    route_specs[0]["waypoints"] = [orig_pt, *wp_custom, dest_pt]
+                    raw_routes[0] = _fetch_osrm_foot(route_specs[0]["waypoints"])
             llm_wp = (wp_custom, llm_res.get("reasoning", ""))
     finally:
         bg_pool.shutdown(wait=False)
